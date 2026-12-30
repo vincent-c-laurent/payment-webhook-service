@@ -1,0 +1,145 @@
+openapi: 3.1.0
+info:
+  title: Payment webhook service
+  version: 1.0.0
+  description: Receives signed payment events, stores each event once and keeps one record for each payment.
+servers:
+  - url: http://localhost:8080
+paths:
+  /webhooks/payments:
+    post:
+      summary: Receive one payment event
+      operationId: receivePaymentEvent
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          description: "`t=<unix time>,v1=<hex HMAC-SHA256 of 't.body'>`. The time must be at most 5 minutes from now."
+          schema: {type: string}
+          example: t=1764547200,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Event'}
+      responses:
+        '200':
+          description: The event is stored. `duplicate` means that it was stored before, and nothing more happens.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: {type: string, enum: [accepted, duplicate]}
+        '400': {$ref: '#/components/responses/Error', description: "Signed, but not an event"}
+        '401': {$ref: '#/components/responses/Error', description: "Signature missing, wrong or too old"}
+        '413': {$ref: '#/components/responses/Error', description: "Body larger than 1 MB"}
+        '503': {$ref: '#/components/responses/Error', description: "Not stored. The provider must send it again."}
+  /dead-letters:
+    get:
+      summary: List events that need a person, oldest first, at most 200
+      operationId: listDeadLetters
+      responses:
+        '200':
+          description: The list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dead_letters]
+                properties:
+                  dead_letters:
+                    type: array
+                    items: {$ref: '#/components/schemas/DeadLetter'}
+        '401': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /dead-letters/{id}/requeue:
+    post:
+      summary: Try a dead letter again, with a fresh set of attempts
+      operationId: requeueDeadLetter
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, example: evt_0050}
+      responses:
+        '200':
+          description: The event is back in the queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: {type: string, const: requeued}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error', description: "No dead letter has this id"}
+        '500': {$ref: '#/components/responses/Error'}
+  /healthz:
+    get:
+      summary: The process is alive
+      operationId: health
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/Status'}
+  /readyz:
+    get:
+      summary: The service can take traffic (database answers, no shutdown in progress)
+      operationId: ready
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/Status'}
+        '503': {$ref: '#/components/responses/Status'}
+security:
+  - adminToken: []
+components:
+  securitySchemes:
+    adminToken: {type: http, scheme: bearer}
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+    Status:
+      description: Status
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status: {type: string}
+  schemas:
+    Event:
+      type: object
+      required: [id, type]
+      properties:
+        id: {type: string, maxLength: 255, example: evt_0001}
+        type:
+          type: string
+          maxLength: 255
+          description: payment_intent.succeeded, payment_intent.payment_failed and charge.refunded are used. Others are stored and ignored.
+          example: payment_intent.succeeded
+        created: {type: integer, description: Unix time, example: 1764547200}
+        data:
+          type: object
+          properties:
+            object:
+              type: object
+              example: {id: pi_0001, currency: usd, amount: 1000, amount_received: 1000}
+    DeadLetter:
+      type: object
+      required: [id, type, attempts, last_error, payment_recorded, received_at, failed_at]
+      properties:
+        id: {type: string}
+        type: {type: string}
+        attempts: {type: integer}
+        last_error: {type: string, example: downstream answered 500}
+        payment_recorded:
+          type: boolean
+          description: True if the payment was recorded and only the notice to the downstream system failed.
+        received_at: {type: string, format: date-time}
+        failed_at: {type: string, format: date-time}

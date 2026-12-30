@@ -1,0 +1,31 @@
+# cp .env.example .env, set the values, then: docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: webhooks
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: webhooks
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webhooks"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  service:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://webhooks:${POSTGRES_PASSWORD}@db:5432/webhooks?sslmode=disable
+      WEBHOOK_SECRETS: ${WEBHOOK_SECRETS:?set it in .env}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      DOWNSTREAM_URL: ${DOWNSTREAM_URL:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s # longer than SHUTDOWN_TIMEOUT
+volumes:
+  db:
