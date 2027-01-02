@@ -73,4 +73,4 @@ scripts/with-postgres.sh scripts/simulate.sh                # 1,000 mixed delive
 - Put a proxy with HTTPS in front of it.
 
 Reference: [Stripe webhook docs](https://docs.stripe.com/webhooks). Driver: [pgx](https://github.com/jackc/pgx).
-Sample project, not client work. All payments are generated. Built with AI agents. [Interactive version](https://vincent-laurent.cv/work/webhook-service/)
+Sample project, not client work. All payments are generated. [Interactive version](https://vincent-laurent.cv/work/webhook-service/)
